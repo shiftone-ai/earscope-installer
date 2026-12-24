@@ -8,32 +8,52 @@ const SRC_DIR = ".";
 // Version embedding for OTA update check
 const VERSION = pkg.version;
 const BUILD_DATE = new Date().toISOString();
+const VERSION_DEFINES = [
+  `--define=__BUILD_VERSION__="${VERSION}"`,
+  `--define=__BUILD_DATE__="${BUILD_DATE}"`,
+];
 
-async function build(): Promise<void> {
+const ICON_PATH = "./EARSCOPE_Launcher_Icon.ico";
+
+const TARGETS = [
+  { name: "installer", entry: "./src/installer.ts" },
+  { name: "launcher", entry: "./src/launcher.ts" },
+  { name: "uninstaller", entry: "./src/uninstaller.ts" },
+];
+
+type Target = (typeof TARGETS)[number];
+
+async function compile({ name, entry }: Target): Promise<void> {
+  console.log(`Compiling ${name}.exe...`);
+  const proc = Bun.spawn([
+    "bun", "build", entry,
+    "--compile", "--target=bun-windows-x64",
+    ...VERSION_DEFINES,
+    `--windows-icon=${ICON_PATH}`,
+    "--outfile", join(DIST_DIR, `${name}.exe`),
+  ], { stdout: "inherit", stderr: "inherit" });
+  const exitCode = await proc.exited;
+  if (exitCode !== 0) {
+    throw new Error(`Compiling ${name}.exe failed with exit code ${exitCode}`);
+  }
+}
+
+async function buildSingle(name: string): Promise<void> {
+  const target = TARGETS.find((candidate) => candidate.name === name);
+  if (!target) {
+    throw new Error(`Unknown target "${name}". Available: ${TARGETS.map((t) => t.name).join(", ")}`);
+  }
+  await compile(target);
+}
+
+async function buildAll(): Promise<void> {
   console.log("Building EARSCOPE Installer...\n");
 
   await rm(DIST_DIR, { recursive: true, force: true });
   await mkdir(DIST_DIR, { recursive: true });
 
-  const ICON_PATH = "./EARSCOPE_Launcher_Icon.ico";
-
-  const targets = [
-    { name: "installer", entry: "./src/installer.ts" },
-    { name: "launcher", entry: "./src/launcher.ts" },
-    { name: "uninstaller", entry: "./src/uninstaller.ts" },
-  ];
-
-  for (const { name, entry } of targets) {
-    console.log(`Compiling ${name}.exe...`);
-    const proc = Bun.spawn([
-      "bun", "build", entry,
-      "--compile", "--target=bun-windows-x64",
-      `--define:__BUILD_VERSION__="${VERSION}"`,
-      `--define:__BUILD_DATE__="${BUILD_DATE}"`,
-      `--windows-icon=${ICON_PATH}`,
-      "--outfile", join(DIST_DIR, `${name}.exe`),
-    ], { stdout: "inherit", stderr: "inherit" });
-    await proc.exited;
+  for (const target of TARGETS) {
+    await compile(target);
   }
 
   console.log("\nCopying assets...");
@@ -88,7 +108,9 @@ async function build(): Promise<void> {
   console.log("  cd dist && zip -r ../earscope-installer.zip .");
 }
 
-build().catch((err) => {
+const targetName = process.argv[2];
+
+(targetName ? buildSingle(targetName) : buildAll()).catch((err) => {
   console.error("Build failed:", err);
   process.exit(1);
 });
