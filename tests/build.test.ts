@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { VERSION_DEFINES } from "../build.js";
+import { delimiter, join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 
-const PROJECT_DIR = join(import.meta.dir, "..");
+const BUILD_SCRIPT = join(import.meta.dir, "..", "build.ts");
 
 describe("build", () => {
   let tempDir: string;
@@ -20,21 +19,24 @@ describe("build", () => {
 
   test("exits nonzero without reporting completion when the compiler fails", () => {
     const dirWithoutSources = tempDir;
-    const result = Bun.spawnSync([process.execPath, "run", join(PROJECT_DIR, "build.ts")], { cwd: dirWithoutSources });
+    const result = Bun.spawnSync([process.execPath, "run", BUILD_SCRIPT], { cwd: dirWithoutSources });
 
     expect(result.exitCode).not.toBe(0);
     expect(result.stdout.toString()).not.toContain("Build completed");
   });
 
-  test("embeds the package version", async () => {
-    const outfile = join(tempDir, "version.js");
-    Bun.spawnSync([
-      process.execPath, "build", join(PROJECT_DIR, "src/lib/version.ts"),
-      ...VERSION_DEFINES,
-      "--outfile", outfile,
-    ]);
+  test("passes the package version, icon and target to the compiler", async () => {
+    await writeFile(join(tempDir, "bun"), `#!/bin/sh\nprintf '%s\\n' "$@"\n`, { mode: 0o755 });
 
-    const { VERSION } = await import(outfile);
-    expect(VERSION).toBe(pkg.version);
+    const result = Bun.spawnSync([process.execPath, "run", BUILD_SCRIPT, "launcher"], {
+      cwd: tempDir,
+      env: { ...process.env, PATH: [tempDir, process.env.PATH].join(delimiter) },
+    });
+
+    expect(result.stdout.toString().split("\n")).toEqual(expect.arrayContaining([
+      `--define=__BUILD_VERSION__="${pkg.version}"`,
+      "--windows-icon=./EARSCOPE_Launcher_Icon.ico",
+      "--target=bun-windows-x64",
+    ]));
   });
 });

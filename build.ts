@@ -8,7 +8,7 @@ const SRC_DIR = ".";
 // Version embedding for OTA update check
 const VERSION = pkg.version;
 const BUILD_DATE = new Date().toISOString();
-export const VERSION_DEFINES = [
+const VERSION_DEFINES = [
   `--define=__BUILD_VERSION__="${VERSION}"`,
   `--define=__BUILD_DATE__="${BUILD_DATE}"`,
 ];
@@ -108,11 +108,9 @@ async function buildAll(): Promise<void> {
   console.log("  cd dist && zip -r ../earscope-installer.zip .");
 }
 
-if (import.meta.main) {
-  const targetName = process.argv[2];
+const targetName = process.argv[2];
 
-  (targetName ? buildSingle(targetName) : buildAll()).catch((err) => {
-    console.error("Build failed:", err);
-    process.exit(1);
-  });
-}
+(targetName ? buildSingle(targetName) : buildAll()).catch((err) => {
+  console.error("Build failed:", err);
+  process.exit(1);
+});
